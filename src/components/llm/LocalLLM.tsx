@@ -1,3 +1,4 @@
+import { translate } from 'helpers/language';
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -13,7 +14,7 @@ import LLMMarkup from './LLMMarkup';
 import { formatResponseDuration } from './llmAnalysis';
 import './LocalLLM.css';
 
-export default function LocalLLM() {
+export default function LocalLLM({ historical = false }: { historical?: boolean }) {
 	const {
 		analyze,
 		clientSettings,
@@ -27,7 +28,7 @@ export default function LocalLLM() {
 		navigateToNext,
 		navigateToPrevious,
 		responseEmoji,
-	} = useLlmAnalysisController();
+	} = useLlmAnalysisController(historical);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const [contentHeight, setContentHeight] = useState(0);
 	const [isThinkingExpanded, setIsThinkingExpanded] = useState(false);
@@ -55,7 +56,7 @@ export default function LocalLLM() {
 		<div className="my-2.5">
 			<div className="flex justify-between items-center flex-wrap gap-2.5 mb-1.5">
 				<h3 className="mr-2 mb-0 text-[#bbb]">
-					AI Analysis
+					{translate(historical ? 'Historical AI analysis' : 'Active issues AI analysis', clientSettings.language)}
 					{lastResponseTime && (
 						<span className="ml-1">
 							@ {formatDateTimeLocale(
@@ -107,13 +108,13 @@ export default function LocalLLM() {
 						</div>
 					)}
 
-					<button
+					{!historical && <button
 						className="local-llm-button"
 						onClick={analyze}
 						disabled={isLoading}
 					>
 						{isLoading ? 'Thinking...' : 'Analyze'}
-					</button>
+					</button>}
 				</div>
 			</div>
 
@@ -174,6 +175,7 @@ export default function LocalLLM() {
 								</div>
 							)}
 							<LLMMarkup content={llmResponse} />
+							{currentHistoryItem?.coverage && <div className="text-xs text-gray-400 mt-1">{currentHistoryItem.coverage}</div>}
 						</div>
 
 						{currentHistoryItem?.model && (

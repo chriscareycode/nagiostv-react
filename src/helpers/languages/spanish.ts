@@ -1,4 +1,13 @@
 export const phrases = {
+	"{included} of {total} loaded events from the last 24 hours analyzed (newest first). Loaded history may be incomplete due to configured history limits.": "Se analizaron {included} de {total} eventos cargados de las últimas 24 horas (los más recientes primero). El historial cargado puede estar incompleto debido a los límites configurados.",
+	"Prompt (Historical)": "Prompt (Histórico)",
+	"Instructions for summarizing events from the last 24 hours. Keep the response short to save dashboard space.": "Instrucciones para resumir los eventos de las últimas 24 horas. Mantén la respuesta breve para ahorrar espacio en el panel.",
+	"Instructions for historical AI analysis": "Instrucciones para el análisis histórico de IA",
+
+	"Active issues AI analysis": "Análisis de IA de problemas activos",
+	"Historical AI analysis": "Análisis histórico de IA",
+	"Automatically summarize loaded events from the last 24 hours when history changes. Larger event sets can increase AI usage and cost.": "Resume automáticamente los eventos cargados de las últimas 24 horas cuando cambia el historial. Un mayor número de eventos puede aumentar el uso y el coste de la IA.",
+
 	"Cannot connect to the LLM server. Check that the server is running and the URL is correct.": "No se puede conectar al servidor LLM. Comprueba que el servidor esté funcionando y que la URL sea correcta.",
 	"The LLM server rejected the request (400). Check the selected backend, model, and thinking level in settings.": "El servidor LLM rechazó la solicitud (400). Comprueba el backend, el modelo y el nivel de razonamiento seleccionados en la configuración.",
 	"Failed to fetch models: Network error. Check that the LLM server is running and the URL is correct.": "No se pudieron obtener los modelos: Error de red. Comprueba que el servidor LLM esté funcionando y que la URL sea correcta.",

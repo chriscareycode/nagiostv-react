@@ -3,6 +3,8 @@ import { act, renderHook } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { activeLlmAtoms, historicalLlmAtoms } from '../atoms/llmAtom';
+import { alertAtom } from '../atoms/alertAtom';
 import { hostAtom } from '../atoms/hostAtom';
 import { serviceAtom } from '../atoms/serviceAtom';
 import { clientSettingsAtom, clientSettingsInitial } from '../atoms/settingsState';
@@ -287,6 +289,25 @@ describe('useLlmAnalysisController', () => {
 		expect(result.current.isLoading).toBe(false);
 	});
 
+	it('ignores a late failure from an aborted request while its replacement is thinking', async () => {
+		let rejectOld!: (error: unknown) => void;
+		let resolveNew!: (response: { content: string; model: string }) => void;
+		transportMocks.requestLlmChat
+			.mockImplementationOnce(() => new Promise((_, reject) => { rejectOld = reject; }))
+			.mockImplementationOnce(() => new Promise(resolve => { resolveNew = resolve; }));
+		const { result } = renderHook(() => useLlmAnalysisController(), { wrapper: createWrapper(createStore()) });
+		act(() => { result.current.analyze(); });
+		act(() => { result.current.analyze(); });
+		await act(async () => {
+			rejectOld({ isAxiosError: true, response: { status: 400, data: 'Old failure' } });
+		});
+		expect(result.current.isLoading).toBe(true);
+		expect(result.current.error).toBe('');
+		await act(async () => { resolveNew({ content: 'Latest analysis', model: 'test' }); });
+		expect(result.current.isLoading).toBe(false);
+		expect(result.current.llmResponse).toBe('Latest analysis');
+	});
+
 	it('aborts an active analysis request on unmount', async () => {
 		const store = createStore();
 		let requestSignal: AbortSignal | undefined;
@@ -306,5 +327,118 @@ describe('useLlmAnalysisController', () => {
 		unmount();
 
 		expect(requestSignal?.aborted).toBe(true);
+		expect(store.get(activeLlmAtoms.loading)).toBe(false);
+
+		vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		transportMocks.requestLlmChat.mockRejectedValue({
+			isAxiosError: true,
+			response: { status: 400, data: { error: 'Invalid model' } },
+		});
+		const remounted = renderHook(() => useLlmAnalysisController(), { wrapper: createWrapper(store) });
+		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+		expect(transportMocks.requestLlmChat).toHaveBeenCalledTimes(2);
+		expect(remounted.result.current.error).toContain('Invalid model');
+		expect(remounted.result.current.isLoading).toBe(false);
+		transportMocks.requestLlmChat.mockResolvedValue({ content: 'Recovered analysis', model: 'test' });
+		await act(async () => { remounted.result.current.analyze(); });
+		expect(remounted.result.current.error).toBe('');
+		expect(remounted.result.current.isLoading).toBe(false);
+		expect(remounted.result.current.llmResponse).toBe('Recovered analysis');
+	});
+});
+
+
+describe('historical analysis', () => {
+	it('summarizes only the last 24 hours and ignores identical polls and active issue changes', async () => {
+		const store = createStore();
+		const event = { name: 'web-01', host_name: 'web-01', description: '', object_type: 1,
+			state: 2, state_type: 1, timestamp: Date.now() - 1000, plugin_output: 'Down' };
+		store.set(alertAtom, { ...store.get(alertAtom), responseArray: [event,
+			{ ...event, timestamp: Date.now() - 90_000_000, plugin_output: 'Old event' }] });
+		transportMocks.requestLlmChat.mockResolvedValue({ content: 'Recent incident.', model: 'test' });
+		const { result } = renderHook(() => useLlmAnalysisController(true), { wrapper: createWrapper(store) });
+		await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+		expect(transportMocks.requestLlmChat).toHaveBeenCalledOnce();
+		const prompt = transportMocks.requestLlmChat.mock.calls[0][0].messages[1].content;
+		expect(prompt).toContain('Down');
+		expect(prompt).toContain(clientSettingsInitial.llmPromptHistorical);
+		expect(prompt).not.toContain('Old event');
+		act(() => {
+			store.set(alertAtom, { ...store.get(alertAtom), responseArray: store.get(alertAtom).responseArray.map(a => ({ ...a })) });
+			store.set(hostAtom, { ...store.get(hostAtom), stateArray: [createHost()] });
+			store.set(clientSettingsAtom, { ...clientSettingsInitial, llmModel: 'another-model', llmPromptHistorical: 'Custom historical instructions' });
+		});
+		await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+		expect(transportMocks.requestLlmChat).toHaveBeenCalledOnce();
+		act(() => { store.set(alertAtom, { ...store.get(alertAtom), responseArray: [{ ...event, plugin_output: 'Recovered', state: 1 }] }); });
+		await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+		expect(transportMocks.requestLlmChat).toHaveBeenCalledTimes(2);
+		expect(result.current.history).toHaveLength(2);
+		expect(transportMocks.requestLlmChat.mock.calls[1][0].messages[1].content).toContain('Custom historical instructions');
+	});
+});
+
+
+describe('historical analysis lifecycle and input protection', () => {
+	const event = () => ({ name: 'web-01', host_name: 'web-01', description: '', object_type: 1,
+		state: 2, state_type: 1, timestamp: Date.now() - 1000, plugin_output: 'Down' });
+
+	it('resumes an interrupted update after navigation, without repeating an unchanged completed summary', async () => {
+		const store = createStore();
+		store.set(alertAtom, { ...store.get(alertAtom), responseArray: [event()] });
+		transportMocks.requestLlmChat.mockResolvedValue({ content: 'First summary', model: 'test' });
+		const first = renderHook(() => useLlmAnalysisController(true), { wrapper: createWrapper(store) });
+		await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+		const successfulSignature = store.get(historicalLlmAtoms.signature);
+		expect(successfulSignature).not.toBeNull();
+		transportMocks.requestLlmChat.mockImplementation(() => new Promise(() => undefined));
+		act(() => { store.set(alertAtom, { ...store.get(alertAtom), responseArray: [{ ...event(), state: 1 }] }); });
+		await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+		expect(first.result.current.isLoading).toBe(true);
+		first.unmount();
+		expect(store.get(historicalLlmAtoms.signature)).toBe(successfulSignature);
+		transportMocks.requestLlmChat.mockResolvedValue({ content: 'Updated summary', model: 'test' });
+		const second = renderHook(() => useLlmAnalysisController(true), { wrapper: createWrapper(store) });
+		await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+		expect(second.result.current.llmResponse).toBe('Updated summary');
+		expect(transportMocks.requestLlmChat).toHaveBeenCalledTimes(3);
+		second.unmount();
+		renderHook(() => useLlmAnalysisController(true), { wrapper: createWrapper(store) });
+		await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+		expect(transportMocks.requestLlmChat).toHaveBeenCalledTimes(3);
+	});
+
+	it('bounds historical input and reduces it after a context rejection, exposing actual coverage', async () => {
+		const store = createStore();
+		store.set(alertAtom, { ...store.get(alertAtom), responseArray: Array.from({ length: 1000 }, (_, i) => ({
+			...event(), timestamp: Date.now() - i * 1000, plugin_output: 'Failure '.repeat(1000),
+		})) });
+		transportMocks.requestLlmChat.mockRejectedValueOnce({ isAxiosError: true,
+			response: { status: 400, data: { error: 'exceed_context_size_error' } },
+		}).mockResolvedValue({ content: 'Partial summary', model: 'test' });
+		const { result } = renderHook(() => useLlmAnalysisController(true), { wrapper: createWrapper(store) });
+		await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+		const first = transportMocks.requestLlmChat.mock.calls[0][0];
+		const retry = transportMocks.requestLlmChat.mock.calls[1][0];
+		expect(first.maxTokens).toBe(512);
+		expect(first.messages[1].content.length).toBeLessThan(14000);
+		expect(retry.messages[1].content.length).toBeLessThan(first.messages[1].content.length);
+		expect(result.current.currentHistoryItem?.coverage).toMatch(/\d+ of 1000 loaded events/);
+		expect(result.current.isLoading).toBe(false);
+	});
+
+	it('stops retrying a context error and leaves a usable error state', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const store = createStore();
+		store.set(alertAtom, { ...store.get(alertAtom), responseArray: Array.from({ length: 100 }, () => event()) });
+		transportMocks.requestLlmChat.mockRejectedValue({ isAxiosError: true,
+			response: { status: 400, data: { error: 'context length exceeded' } },
+		});
+		const { result } = renderHook(() => useLlmAnalysisController(true), { wrapper: createWrapper(store) });
+		await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+		expect(transportMocks.requestLlmChat).toHaveBeenCalledTimes(4);
+		expect(result.current.isLoading).toBe(false);
+		expect(result.current.error).toContain('context length exceeded');
+		expect(store.get(historicalLlmAtoms.signature)).toBeNull();
 	});
 });

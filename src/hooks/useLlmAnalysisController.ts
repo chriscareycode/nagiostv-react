@@ -6,13 +6,15 @@ import { alertAtom } from '../atoms/alertAtom';
 import { hostAtom } from '../atoms/hostAtom';
 import {
 	LLMHistoryItem,
-	llmErrorAtom,
-	llmIsLoadingAtom,
+	activeLlmAtoms,
+	historicalLlmAtoms,
 } from '../atoms/llmAtom';
 import { serviceAtom } from '../atoms/serviceAtom';
 import { clientSettingsAtom } from '../atoms/settingsState';
 import {
 	buildAnalysisMessages,
+	buildHistoricalAnalysisMessages,
+	isLlmContextSizeError,
 	buildMonitoringSignature,
 	buildSystemPrompt,
 	cleanLlmContentForSpeech,
@@ -28,20 +30,22 @@ import { useLlmHistory } from './useLlmHistory';
 
 const CONSOLE_DEBUG = false;
 
-export function useLlmAnalysisController() {
+export function useLlmAnalysisController(historical = false) {
+	const atoms = historical ? historicalLlmAtoms : activeLlmAtoms;
 	const comments = useAtomValue(commentlistAtom).commentlistObject;
 	const alertState = useAtomValue(alertAtom);
 	const hostState = useAtomValue(hostAtom);
 	const serviceState = useAtomValue(serviceAtom);
 	const clientSettings = useAtomValue(clientSettingsAtom);
-	const [isLoading, setIsLoading] = useAtom(llmIsLoadingAtom);
-	const [error, setError] = useAtom(llmErrorAtom);
-	const historyState = useLlmHistory();
+	const [isLoading, setIsLoading] = useAtom(atoms.loading);
+	const [error, setError] = useAtom(atoms.error);
+	const historyState = useLlmHistory(historical);
+	const [analyzedSignature, setAnalyzedSignature] = useAtom(atoms.signature);
 	const addHistoryItem = historyState.addHistoryItem;
 	const historyLength = historyState.history.length;
 	const hasTriggeredAnalysisRef = useRef(false);
 	const pendingReanalysisRef = useRef(false);
-	const previousSignatureRef = useRef<string | null>(null);
+	const previousSignatureRef = useRef<string | null>(historical ? analyzedSignature : null);
 	const debounceTimerRef = useRef<number | null>(null);
 	const initialLoadTimerRef = useRef<number | null>(null);
 	const reanalysisTimerRef = useRef<number | null>(null);
@@ -53,7 +57,12 @@ export function useLlmAnalysisController() {
 		() => serviceState.stateArray || [],
 		[serviceState.stateArray],
 	);
-	const currentSignature = buildMonitoringSignature(
+	const historicalAlerts = useMemo(() => {
+		const now = Date.now();
+		return alertState.responseArray.filter(alert => alert.timestamp >= now - 86_400_000 && alert.timestamp <= now)
+			.sort((a, b) => a.timestamp - b.timestamp || JSON.stringify(a).localeCompare(JSON.stringify(b)));
+	}, [alertState.responseArray]);
+	const currentSignature = historical ? JSON.stringify(historicalAlerts) : buildMonitoringSignature(
 		hostStateArray,
 		serviceStateArray,
 		clientSettings,
@@ -80,13 +89,11 @@ export function useLlmAnalysisController() {
 			const filteredHostStates = filterHostStateArray(hostStateArray, clientSettings);
 			const filteredServiceStates = filterServiceStateArray(serviceStateArray, clientSettings);
 			const recentAlerts = (alertState.responseArray || []).slice(0, 2);
-			const messages = buildAnalysisMessages(
-				buildSystemPrompt(clientSettings),
-				filteredHostStates,
-				filteredServiceStates,
-				recentAlerts,
-				clientSettings,
-				comments,
+			let historicalBudget = 12_000;
+			let historicalInput = buildHistoricalAnalysisMessages(historicalAlerts, clientSettings, historicalBudget);
+			const messages = historical ? historicalInput.messages : buildAnalysisMessages(
+				buildSystemPrompt(clientSettings), filteredHostStates, filteredServiceStates,
+				recentAlerts, clientSettings, comments,
 			);
 
 			if (CONSOLE_DEBUG) {
@@ -94,15 +101,29 @@ export function useLlmAnalysisController() {
 				console.log(messages[1].content);
 			}
 
-			const parsedResponse = await requestLlmChat({
-				baseUrl: clientSettings.llmServerBaseUrl,
-				backendType: clientSettings.llmBackendType || 'openai-compatible',
-				apiKey: clientSettings.llmApiKey,
-				model: clientSettings.llmModel || 'openai/gpt-oss-20b',
-				messages,
-				thinkingLevel: clientSettings.llmThinkingLevel || 'medium',
-				signal: controller.signal,
-			});
+			let parsedResponse;
+			for (let attempt = 0; ; attempt++) {
+				try {
+					parsedResponse = await requestLlmChat({
+						baseUrl: clientSettings.llmServerBaseUrl,
+						backendType: clientSettings.llmBackendType || 'openai-compatible',
+						apiKey: clientSettings.llmApiKey,
+						model: clientSettings.llmModel || 'openai/gpt-oss-20b',
+						messages: historical ? historicalInput.messages : messages,
+						...(historical ? { maxTokens: 512 } : {}),
+						thinkingLevel: clientSettings.llmThinkingLevel || 'medium',
+						signal: controller.signal,
+					});
+
+					break;
+				} catch (requestError) {
+					if (!historical || controller.signal.aborted || !isLlmContextSizeError(requestError)
+						|| attempt >= 3 || historicalInput.included <= 1) throw requestError;
+					historicalBudget = Math.floor(historicalBudget / 2);
+					historicalInput = buildHistoricalAnalysisMessages(historicalAlerts, clientSettings, historicalBudget);
+				}
+			}
+			if (controller.signal.aborted) return;
 
 			if (!parsedResponse) {
 				setError('No response received from LLM server.');
@@ -118,28 +139,30 @@ export function useLlmAnalysisController() {
 			} = parseLlmContent(
 				parsedResponse.content,
 				parsedResponse.thinkingContent,
-				hostStateArray.length + serviceStateArray.length,
+				historical ? historicalAlerts.length : hostStateArray.length + serviceStateArray.length,
 			);
 			const historyItem: LLMHistoryItem = {
 				content,
+				coverage: historical ? historicalInput.coverage : undefined,
 				timestamp,
 				emoji,
 				model: parsedResponse.model || clientSettings.llmModel || 'unknown',
 				responseDurationMs: performance.now() - requestStartedAt,
-				color: getLlmHistoryColor(filteredHostStates, filteredServiceStates),
+				color: historical ? 'gray' : getLlmHistoryColor(filteredHostStates, filteredServiceStates),
 				shortResponse,
 				thinkingContent,
 			};
 			addHistoryItem(historyItem);
+			if (historical) setAnalyzedSignature(currentSignature);
 
-			if (clientSettings.llmSpeakResponse) {
+			if (!historical && clientSettings.llmSpeakResponse) {
 				speakAudio(
 					cleanLlmContentForSpeech(content),
 					clientSettings.speakItemsVoice,
 				);
 			}
 		} catch (requestError) {
-			if (axios.isCancel(requestError)) {
+			if (controller.signal.aborted || axios.isCancel(requestError)) {
 				return;
 			}
 			if (axios.isAxiosError(requestError)) {
@@ -182,7 +205,8 @@ export function useLlmAnalysisController() {
 			}
 			console.error('LocalLLM error:', requestError);
 		} finally {
-			if (!controller.signal.aborted) {
+			if (requestControllerRef.current === controller) {
+				requestControllerRef.current = null;
 				setIsLoading(false);
 				if (pendingReanalysisRef.current) {
 					pendingReanalysisRef.current = false;
@@ -197,6 +221,10 @@ export function useLlmAnalysisController() {
 			}
 		}
 	}, [
+		historical,
+		currentSignature,
+		setAnalyzedSignature,
+		historicalAlerts,
 		comments,
 		alertState.responseArray,
 		clientSettings,
@@ -228,7 +256,7 @@ export function useLlmAnalysisController() {
 				if (
 					!hasTriggeredAnalysisRef.current
 					&& !isLoading
-					&& historyLength === 0
+					&& (historical || historyLength === 0)
 				) {
 					analyze();
 				}
@@ -267,6 +295,7 @@ export function useLlmAnalysisController() {
 		};
 	}, [
 		analyze,
+		historical,
 		clientSettings.llmServerBaseUrl,
 		currentSignature,
 		historyLength,
@@ -275,7 +304,11 @@ export function useLlmAnalysisController() {
 
 	useEffect(() => {
 		return () => {
-			requestControllerRef.current?.abort();
+			if (requestControllerRef.current) {
+				requestControllerRef.current.abort();
+				requestControllerRef.current = null;
+				setIsLoading(false);
+			}
 			if (initialLoadTimerRef.current) {
 				window.clearTimeout(initialLoadTimerRef.current);
 			}
@@ -286,7 +319,7 @@ export function useLlmAnalysisController() {
 				window.clearTimeout(reanalysisTimerRef.current);
 			}
 		};
-	}, []);
+	}, [setIsLoading]);
 
 	return {
 		...historyState,

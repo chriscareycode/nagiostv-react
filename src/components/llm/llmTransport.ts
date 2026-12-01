@@ -14,6 +14,7 @@ interface RequestLlmChatOptions {
 	messages: LLMMessage[];
 	thinkingLevel: LlmThinkingLevel;
 	signal?: AbortSignal;
+	maxTokens?: number;
 }
 
 const buildRequestOptions = (
@@ -29,7 +30,7 @@ const buildRequestOptions = (
 			model: options.model,
 			messages: options.messages,
 			temperature: 0.7,
-			maxTokens: 50_000,
+			maxTokens: options.maxTokens ?? 50_000,
 			thinkingLevel: options.thinkingLevel,
 			includeThinkingControl,
 		}),

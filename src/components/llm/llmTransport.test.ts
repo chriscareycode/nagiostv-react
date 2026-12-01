@@ -35,6 +35,12 @@ afterEach(() => {
 });
 
 describe('requestLlmChat', () => {
+	it('honors a smaller output budget for historical summaries', async () => {
+		axiosMocks.post.mockResolvedValue({ data: { choices: [{ message: { content: 'Summary' } }] } });
+		await requestLlmChat({ ...requestOptions, maxTokens: 512 });
+		expect(axiosMocks.post.mock.calls[0][1].max_tokens).toBe(512);
+	});
+
 	it('builds a backend request and normalizes its response', async () => {
 		axiosMocks.post.mockResolvedValue({
 			data: {

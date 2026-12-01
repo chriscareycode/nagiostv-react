@@ -1,3 +1,4 @@
+import LocalLLM from 'components/llm/LocalLLM';
 /**
  * NagiosTV https://nagiostv.com
  * Copyright (C) 2008-2025 Chris Carey https://chriscarey.com
@@ -299,6 +300,8 @@ const AlertSection = () => {
 				/>
 
 			</div>
+
+			{!clientSettings.hideLocalLLMSection && clientSettings.llmHistoricalAnalysis && <LocalLLM historical />}
 
 			{!clientSettings.hideLocalLLMSection && clientSettings.llmAskQuestions && (
 				<AlertHistoryQuestion alerts={alertlistFiltered} settings={clientSettings} />
