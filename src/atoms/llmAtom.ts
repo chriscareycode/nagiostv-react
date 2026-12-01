@@ -34,6 +34,7 @@ export interface LLMHistoryItem {
 	timestamp: number; // Unix timestamp
 	emoji: string;
 	model: string; // The LLM model used for this response
+	coverage?: string; // Historical input coverage shown alongside the summary
 	responseDurationMs?: number; // How long the LLM response took to generate
 	color: LLMHistoryColor;
 	shortResponse: string; // Short response for Doomguy speech balloon
@@ -51,3 +52,25 @@ export const llmResponseAtom = atom<string>('');
 export const llmErrorAtom = atom<string>('');
 export const llmLastResponseTimeAtom = atom<Date | null>(null);
 export const llmResponseEmojiAtom = atom<string>('✅');
+
+// Independent state keeps historical summaries out of the active-issue balloon.
+export const historicalLlmAtoms = {
+	history: atom<LLMHistoryItem[]>([]),
+	index: atom(-1),
+	response: atom(''),
+	time: atom<Date | null>(null),
+	emoji: atom('✅'),
+	loading: atom(false),
+	error: atom(''),
+	signature: atom<string | null>(null),
+};
+export const activeLlmAtoms = {
+	history: llmHistoryAtom,
+	index: llmCurrentHistoryIndexAtom,
+	response: llmResponseAtom,
+	time: llmLastResponseTimeAtom,
+	emoji: llmResponseEmojiAtom,
+	loading: llmIsLoadingAtom,
+	error: llmErrorAtom,
+	signature: atom<string | null>(null),
+};

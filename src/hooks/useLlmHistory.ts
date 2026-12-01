@@ -1,22 +1,16 @@
 import { useCallback } from 'react';
 import { useAtom } from 'jotai';
-import {
-	LLMHistoryItem,
-	llmCurrentHistoryIndexAtom,
-	llmHistoryAtom,
-	llmLastResponseTimeAtom,
-	llmResponseAtom,
-	llmResponseEmojiAtom,
-} from '../atoms/llmAtom';
+import { LLMHistoryItem, activeLlmAtoms, historicalLlmAtoms } from '../atoms/llmAtom';
 
 const MAX_HISTORY_ITEMS = 10;
 
-export function useLlmHistory() {
-	const [history, setHistory] = useAtom(llmHistoryAtom);
-	const [currentHistoryIndex, setCurrentHistoryIndex] = useAtom(llmCurrentHistoryIndexAtom);
-	const [llmResponse, setLlmResponse] = useAtom(llmResponseAtom);
-	const [lastResponseTime, setLastResponseTime] = useAtom(llmLastResponseTimeAtom);
-	const [responseEmoji, setResponseEmoji] = useAtom(llmResponseEmojiAtom);
+export function useLlmHistory(historical = false) {
+	const atoms = historical ? historicalLlmAtoms : activeLlmAtoms;
+	const [history, setHistory] = useAtom(atoms.history);
+	const [currentHistoryIndex, setCurrentHistoryIndex] = useAtom(atoms.index);
+	const [llmResponse, setLlmResponse] = useAtom(atoms.response);
+	const [lastResponseTime, setLastResponseTime] = useAtom(atoms.time);
+	const [responseEmoji, setResponseEmoji] = useAtom(atoms.emoji);
 
 	const showHistoryItem = useCallback((index: number, item: LLMHistoryItem) => {
 		setCurrentHistoryIndex(index);

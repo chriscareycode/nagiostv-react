@@ -121,10 +121,12 @@ export interface ClientSettings {
 	llmThinkingLevel: LlmThinkingLevel;
 	llmSpeakResponse: boolean;
 	llmAskQuestions: boolean;
+	llmHistoricalAnalysis: boolean;
 	llmSystemPrompt: string;
 	llmDoomguyPrompt: string;
 	llmPromptAllOk: string;
 	llmPromptNotOk: string;
+	llmPromptHistorical: string;
 
 	// Server settings
 	serverSettingsTakePrecedence: boolean;

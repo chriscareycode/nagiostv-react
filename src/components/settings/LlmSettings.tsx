@@ -1,3 +1,4 @@
+import { translate } from 'helpers/language';
 import { ClientSettings } from '../../types/settings';
 import LlmModelSelector from './LlmModelSelector';
 import { BooleanSettingRow } from './SettingControls';
@@ -11,7 +12,8 @@ interface LlmSettingsProps {
 type PromptSettingKey =
 	| 'llmDoomguyPrompt'
 	| 'llmPromptAllOk'
-	| 'llmPromptNotOk';
+	| 'llmPromptNotOk'
+	| 'llmPromptHistorical';
 
 interface PromptSetting {
 	description: string;
@@ -43,6 +45,13 @@ const promptSettings: PromptSetting[] = [
 		placeholder: 'Additional instructions when 1 or more items are down',
 		rows: 12,
 	},
+	{
+		property: 'llmPromptHistorical',
+		title: 'Prompt (Historical)',
+		description: 'Instructions for summarizing events from the last 24 hours. Keep the response short to save dashboard space.',
+		placeholder: 'Instructions for historical AI analysis',
+		rows: 6,
+	},
 ];
 
 const LlmServerInstructions = () => (
@@ -67,7 +76,7 @@ const LlmServerInstructions = () => (
 					</li>
 				</ul>
 				<div style={{ marginTop: '10px', fontSize: '0.9em', color: '#999' }}>
-					The AI Analysis component will use these settings to connect to your local LLM server and provide insights on monitoring issues.
+					The AI analysis sections will use these settings to connect to your local LLM server and provide insights on monitoring issues.
 				</div>
 			</div>
 		</td>
@@ -96,6 +105,15 @@ const LlmSettings = ({ onChange, settings }: LlmSettingsProps) => (
 			/>
 			{!settings.hideLocalLLMSection && (
 				<>
+					<BooleanSettingRow
+						description={translate('Automatically summarize loaded events from the last 24 hours when history changes. Larger event sets can increase AI usage and cost.', settings.language)}
+						falseLabel="Disabled"
+						onChange={onChange}
+						property="llmHistoricalAnalysis"
+						title={translate('Historical AI analysis', settings.language)}
+						trueLabel="Enabled"
+						value={settings.llmHistoricalAnalysis}
+					/>
 					<BooleanSettingRow
 						description={<span className="text-[#c5a682]">Only enable this on a private network where access to the LLM input is controlled. Anyone with dashboard access can send questions and alarm data to the configured LLM.</span>}
 						falseLabel="Disabled"
@@ -221,15 +239,15 @@ const LlmSettings = ({ onChange, settings }: LlmSettingsProps) => (
 					</tr>
 					{promptSettings.map(prompt => (
 						<tr key={prompt.property}>
-							<th>{prompt.title}:</th>
+							<th>{prompt.property === 'llmPromptHistorical' ? translate(prompt.title, settings.language) : prompt.title}:</th>
 							<td>
-								<span style={{ fontSize: '0.9em', color: '#888' }}>{prompt.description}</span>
+								<span style={{ fontSize: '0.9em', color: '#888' }}>{prompt.property === 'llmPromptHistorical' ? translate(prompt.description, settings.language) : prompt.description}</span>
 								<br />
 								<textarea
-									aria-label={prompt.title}
+									aria-label={prompt.property === 'llmPromptHistorical' ? translate(prompt.title, settings.language) : prompt.title}
 									value={settings[prompt.property]}
 									onChange={onChange(prompt.property, 'string')}
-									placeholder={prompt.placeholder}
+									placeholder={prompt.property === 'llmPromptHistorical' ? translate(prompt.placeholder, settings.language) : prompt.placeholder}
 									rows={prompt.rows}
 									style={{ width: '100%', fontFamily: 'monospace', fontSize: '0.9em' }}
 								/>
