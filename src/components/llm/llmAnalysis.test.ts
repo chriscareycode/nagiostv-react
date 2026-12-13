@@ -4,6 +4,7 @@ import { clientSettingsInitial } from '../../atoms/settingsState';
 import { Alert, Host, Service } from '../../types/hostAndServiceTypes';
 import {
 	buildAnalysisMessages,
+	buildHistoricalAnalysisMessages,
 	buildMonitoringSignature,
 	buildSystemPrompt,
 	cleanLlmContentForSpeech,
@@ -76,10 +77,22 @@ describe('LocalLLM prompt preparation', () => {
 		};
 		const prompt = buildSystemPrompt(settings, new Date('2026-07-24T12:34:56Z'));
 
-		expect(prompt).toContain('2026-07-24');
+		const now = new Date('2026-07-24T12:34:56Z');
+		expect(prompt).toContain(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
 		expect(prompt).not.toMatch(/\{\{.+\}\}/);
 		expect(prompt).toContain('no chain-of-thought');
 		expect(prompt).toContain('Include Doomguy.');
+	});
+
+	it('keeps the date, weekday, and time on the same local day near midnight', () => {
+		const now = new Date(2026, 6, 24, 23, 30);
+		const prompt = buildSystemPrompt({
+			...clientSettingsInitial,
+			llmSystemPrompt: '{{DATE}} | {{DAY_OF_WEEK}} | {{TIME}}',
+			doomguyEnabled: false,
+		}, now);
+
+		expect(prompt).toContain(`2026-07-24 | ${now.toLocaleDateString(undefined, { weekday: 'long' })} | ${now.toLocaleTimeString(undefined, { hour12: false })}`);
 	});
 
 	it('builds a stable signature that changes with status and filters', () => {
@@ -233,6 +246,29 @@ describe('LocalLLM response parsing', () => {
 		expect(getLlmHistoryColor([], [createService({ status: 8 })])).toBe('orange');
 		expect(getLlmHistoryColor([], [createService({ status: 4 })])).toBe('yellow');
 		expect(getLlmHistoryColor([createHost({ status: 4 })], [])).toBe('red');
+	});
+
+	it('promotes historical exclusions to system instructions without active-issue persona guidance', () => {
+		const prompt = 'Summarize significant issues. Do not mention APT checks or updates.';
+		const { messages } = buildHistoricalAnalysisMessages([
+			createAlert({ description: 'APT', plugin_output: 'CRITICAL: updates available' }),
+		], { ...clientSettingsInitial, llmPromptHistorical: prompt, doomguyEnabled: true });
+
+		expect(messages[0].role).toBe('system');
+		expect(messages[0].content).toContain(prompt);
+		expect(messages[0].content).toContain('including topic exclusions, before selecting significant events');
+		expect(messages[0].content).not.toContain(clientSettingsInitial.llmDoomguyPrompt);
+		expect(messages[1].content).toContain('CRITICAL: updates available');
+		expect(messages[1].content).not.toContain(prompt);
+		expect(messages.map(message => message.content).join('\n').split(prompt)).toHaveLength(2);
+		expect(messages[0].content).not.toContain('begin with one emoji');
+	});
+
+	it('uses a neutral historical fallback regardless of event count and preserves AI emoji', () => {
+		expect(parseLlmContent('Routine history', undefined, 100, '📊').emoji).toBe('📊');
+		expect(parseLlmContent('✅ Normal activity', undefined, 100, '📊').emoji).toBe('✅');
+		expect(parseLlmContent('🌤️ Recovered', undefined, 100, '📊').emoji).toBe('🌤️');
+		expect(parseLlmContent('🚨 Serious incident', undefined, 1, '📊').emoji).toBe('🚨');
 	});
 
 	it('formats duration and strips display markup for speech', () => {
