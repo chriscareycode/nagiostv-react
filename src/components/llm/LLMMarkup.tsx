@@ -225,12 +225,12 @@ export default function LLMMarkup({ content }: LLMMarkupProps) {
 				
 				// Determine the color class based on the status word (case-insensitive)
 				let colorClass = '';
-				const word = match[1];
+				const word = match[1].toUpperCase();
 				if (word === 'OK') {
 					colorClass = 'color-green';
 				} else if (word === 'DOWN' || word === 'CRITICAL') {
 					colorClass = 'color-red';
-				} else if (word === 'WARNING' || word === 'Warning') {
+				} else if (word === 'WARNING') {
 					colorClass = 'color-yellow';
 				} else if (word === 'UNKNOWN' || word === 'FLAPPING') {
 					colorClass = 'color-orange';
