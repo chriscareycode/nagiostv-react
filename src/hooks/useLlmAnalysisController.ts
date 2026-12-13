@@ -140,6 +140,7 @@ export function useLlmAnalysisController(historical = false) {
 				parsedResponse.content,
 				parsedResponse.thinkingContent,
 				historical ? historicalAlerts.length : hostStateArray.length + serviceStateArray.length,
+				historical ? '📊' : undefined,
 			);
 			const historyItem: LLMHistoryItem = {
 				content,

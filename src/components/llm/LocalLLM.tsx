@@ -1,5 +1,5 @@
 import { translate } from 'helpers/language';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -33,21 +33,20 @@ export default function LocalLLM({ historical = false }: { historical?: boolean 
 	const [contentHeight, setContentHeight] = useState(0);
 	const [isThinkingExpanded, setIsThinkingExpanded] = useState(false);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const content = contentRef.current;
 		if (!content) {
 			return;
 		}
 
-		const resizeObserver = new ResizeObserver(entries => {
-			for (const entry of entries) {
-				setContentHeight(entry.contentRect.height + 20);
-			}
-		});
+		// Measure the same container for both the placeholder and the result.
+		const measure = () => setContentHeight(content.getBoundingClientRect().height);
+		measure();
+		const resizeObserver = new ResizeObserver(measure);
 		resizeObserver.observe(content);
 
 		return () => resizeObserver.disconnect();
-	}, [llmResponse]);
+	}, []);
 
 	const color = currentHistoryItem?.color || 'green';
 	const borderClasses = `border-${color}`;
@@ -108,13 +107,14 @@ export default function LocalLLM({ historical = false }: { historical?: boolean 
 						</div>
 					)}
 
-					{!historical && <button
+					<button
+						type="button"
 						className="local-llm-button"
 						onClick={analyze}
 						disabled={isLoading}
 					>
-						{isLoading ? 'Thinking...' : 'Analyze'}
-					</button>}
+						{translate(isLoading ? 'Thinking...' : 'Analyze', clientSettings.language)}
+					</button>
 				</div>
 			</div>
 
@@ -124,70 +124,91 @@ export default function LocalLLM({ historical = false }: { historical?: boolean 
 				</div>
 			)}
 
-			{history.length === 0 && !llmResponse && (
-				<div className="ServiceItemBorder border-green mt-2.5 pb-1.5!">
-					<span className="mx-[5px] inline-block text-lime text-[1.5em]">
-						No analysis performed yet
-					</span>
-				</div>
-			)}
-
-			{llmResponse && (
-				<motion.div
-					className={`local-llm-response ServiceItemBorder ${borderClasses} ${isLoading ? 'local-llm-response-loading' : ''} relative`}
-					initial={false}
-					animate={{ height: contentHeight }}
-					transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
-					style={{ overflow: 'hidden' }}
-				>
-					<div ref={contentRef} className="local-llm-response-inner">
-						<div className="text-4xl leading-none row-span-2 col-start-1 flex items-start">
-							{responseEmoji}
+			<motion.div
+				className={`local-llm-response ServiceItemBorder ${llmResponse ? borderClasses : 'border-gray'} ${isLoading ? 'local-llm-response-loading' : ''} relative`}
+				initial={false}
+				animate={{ height: contentHeight || 'auto' }}
+				transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+				style={{ overflow: 'hidden', boxSizing: 'content-box', paddingBlock: 5 }}
+			>
+				<div ref={contentRef}>
+					{history.length === 0 && !llmResponse && (
+						<div
+							role="status"
+							aria-live="polite"
+							aria-busy={isLoading}
+						>
+							<div className="flex items-center gap-2.5 p-2 text-gray-300">
+								{(isLoading || (historical && clientSettings.llmServerBaseUrl && !error)) && (
+									<div className="local-llm-spinner" aria-hidden="true" />
+								)}
+								<span>
+									{translate(isLoading
+										? 'Thinking...'
+										: historical && clientSettings.llmServerBaseUrl && !error
+											? 'Waiting to start historical AI analysis...'
+											: 'No analysis performed yet', clientSettings.language)}
+								</span>
+							</div>
 						</div>
+					)}
 
-						<div className={`local-llm-response-content${borderClasses === 'border-green' ? ' text-[1.5em]' : ''}`}>
-							{currentHistoryItem?.thinkingContent && (
-								<div className="mb-3">
-									<button
-										onClick={() => setIsThinkingExpanded(!isThinkingExpanded)}
-										className="flex items-center gap-2 text-sm text-gray-400 hover:text-gray-200 transition-colors cursor-pointer bg-transparent border-none p-0"
-									>
-										<FontAwesomeIcon icon={faBrain} className="text-purple-400" />
-										<span>Chain of Thought</span>
-										<FontAwesomeIcon
-											icon={faChevronDown}
-											className={`text-xs transition-transform duration-200 ${isThinkingExpanded ? 'rotate-180' : ''}`}
-										/>
-									</button>
-									{isThinkingExpanded && (
-										<motion.div
-											initial={{ opacity: 0, height: 0 }}
-											animate={{ opacity: 1, height: 'auto' }}
-											exit={{ opacity: 0, height: 0 }}
-											transition={{ duration: 0.2 }}
-											className="mt-2 p-3 bg-gray-800/50 border border-gray-700 rounded text-sm text-gray-300 overflow-auto max-h-64"
+					{llmResponse && (
+						<motion.div
+							key={currentHistoryItem?.timestamp ?? llmResponse}
+							className={`local-llm-response-inner pb-5${historical ? ' local-llm-response-historical' : ''}`}
+							initial={{ opacity: 0 }}
+							animate={{ opacity: 1 }}
+							transition={{ duration: 0.3, delay: 0.1 }}
+						>
+							{!historical && <div className="text-4xl leading-none row-span-2 col-start-1 flex items-start">
+								{responseEmoji}
+							</div>}
+
+							<div className={`local-llm-response-content${borderClasses === 'border-green' ? ' text-[1.5em]' : ''}`}>
+								{currentHistoryItem?.thinkingContent && (
+									<div className="mb-3">
+										<button
+											onClick={() => setIsThinkingExpanded(!isThinkingExpanded)}
+											className="flex items-center gap-2 text-sm text-gray-400 hover:text-gray-200 transition-colors cursor-pointer bg-transparent border-none p-0"
 										>
-											<pre className="whitespace-pre-wrap font-sans m-0">
-												{currentHistoryItem.thinkingContent}
-											</pre>
-										</motion.div>
-									)}
+											<FontAwesomeIcon icon={faBrain} className="text-purple-400" />
+											<span>Chain of Thought</span>
+											<FontAwesomeIcon
+												icon={faChevronDown}
+												className={`text-xs transition-transform duration-200 ${isThinkingExpanded ? 'rotate-180' : ''}`}
+											/>
+										</button>
+										{isThinkingExpanded && (
+											<motion.div
+												initial={{ opacity: 0, height: 0 }}
+												animate={{ opacity: 1, height: 'auto' }}
+												exit={{ opacity: 0, height: 0 }}
+												transition={{ duration: 0.2 }}
+												className="mt-2 p-3 bg-gray-800/50 border border-gray-700 rounded text-sm text-gray-300 overflow-auto max-h-64"
+											>
+												<pre className="whitespace-pre-wrap font-sans m-0">
+													{currentHistoryItem.thinkingContent}
+												</pre>
+											</motion.div>
+										)}
+									</div>
+								)}
+								<LLMMarkup content={llmResponse} />
+								{currentHistoryItem?.coverage && <div className="text-xs text-gray-400 mt-1">{currentHistoryItem.coverage}</div>}
+							</div>
+
+							{currentHistoryItem?.model && (
+								<div className="absolute bottom-1 right-2 text-[12px] text-gray-400 opacity-60">
+									{currentHistoryItem.responseDurationMs !== undefined
+										? `${formatResponseDuration(currentHistoryItem.responseDurationMs)} on model: ${currentHistoryItem.model}`
+										: `Model: ${currentHistoryItem.model}`}
 								</div>
 							)}
-							<LLMMarkup content={llmResponse} />
-							{currentHistoryItem?.coverage && <div className="text-xs text-gray-400 mt-1">{currentHistoryItem.coverage}</div>}
-						</div>
-
-						{currentHistoryItem?.model && (
-							<div className="absolute bottom-1 right-2 text-[12px] text-gray-400 opacity-60">
-								{currentHistoryItem.responseDurationMs !== undefined
-									? `${formatResponseDuration(currentHistoryItem.responseDurationMs)} on model: ${currentHistoryItem.model}`
-									: `Model: ${currentHistoryItem.model}`}
-							</div>
-						)}
-					</div>
-				</motion.div>
-			)}
+						</motion.div>
+					)}
+				</div>
+			</motion.div>
 		</div>
 	);
 }

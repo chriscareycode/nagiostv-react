@@ -361,7 +361,7 @@ describe('historical analysis', () => {
 		expect(transportMocks.requestLlmChat).toHaveBeenCalledOnce();
 		const prompt = transportMocks.requestLlmChat.mock.calls[0][0].messages[1].content;
 		expect(prompt).toContain('Down');
-		expect(prompt).toContain(clientSettingsInitial.llmPromptHistorical);
+		expect(transportMocks.requestLlmChat.mock.calls[0][0].messages[0].content).toContain(clientSettingsInitial.llmPromptHistorical);
 		expect(prompt).not.toContain('Old event');
 		act(() => {
 			store.set(alertAtom, { ...store.get(alertAtom), responseArray: store.get(alertAtom).responseArray.map(a => ({ ...a })) });
@@ -374,7 +374,7 @@ describe('historical analysis', () => {
 		await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
 		expect(transportMocks.requestLlmChat).toHaveBeenCalledTimes(2);
 		expect(result.current.history).toHaveLength(2);
-		expect(transportMocks.requestLlmChat.mock.calls[1][0].messages[1].content).toContain('Custom historical instructions');
+		expect(transportMocks.requestLlmChat.mock.calls[1][0].messages[0].content).toContain('Custom historical instructions');
 	});
 });
 

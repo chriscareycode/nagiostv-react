@@ -89,7 +89,7 @@ Request body:
 ## Component Structure
 
 ### Props
-The component doesn't accept any props. It uses Jotai atoms to access global state.
+The optional `historical` prop selects the last-24-hours summary. Active and historical analysis use separate Jotai state and response histories.
 
 ### State Management
 - Uses `hostAtom` for host issues
@@ -120,8 +120,27 @@ The component handles various error scenarios:
 Potential improvements:
 - Streaming responses
 - Response caching
-- Historical analysis
 - Custom prompt templates
 - Multiple LLM provider support
 - Token usage tracking
 - Response quality indicators
+
+## Historical analysis
+
+Enable Historical AI analysis in AI / LLM settings. It summarizes loaded events
+from the last 24 hours, automatically updates when history changes, and offers
+an Analyze button for manual refreshes. Editing prompts does not automatically
+regenerate a response; click Analyze to use the updated instructions.
+
+Requests contain the configured system prompt and one copy of the historical
+prompt in the system message. Application guidance distinguishes historical
+incidents from current status and treats monitoring fields as data. The user
+message contains event data and coverage information. Historical requests omit
+the Doomguy prompt and application-added emoji guidance. No services are excluded
+by application rules; topic exclusions in a custom prompt depend on the model
+following those instructions and are not guaranteed filters.
+
+Input is bounded and reduced further if the server reports a context-size error.
+The panel reports the number of events included, since loaded or supplied history
+may be incomplete. Historical summaries do not update the active-issue balloon
+or trigger spoken responses.
